@@ -1,5 +1,32 @@
 import { slackMrkdwnToMarkdown } from "#compiled/@chat-adapter/slack/format.js";
 
+const PROTECTED_ENTITY_SPAN =
+  /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\[[^\]\n]+\]\([^)\s]+\)|https?:\/\/[^\s<>]+/gu;
+const BARE_USER_ID = /(?<![<\w])@([UW][A-Z0-9]{7,12})\b/gu;
+const BARE_CHANNEL_ID = /(?<![<\w])#([CG][A-Z0-9]{7,12})\b/gu;
+
+export function linkSlackEntityIds(input: string): string {
+  if (!input.includes("@") && !input.includes("#")) return input;
+  let result = "";
+  let lastIndex = 0;
+  for (const match of input.matchAll(PROTECTED_ENTITY_SPAN)) {
+    const start = match.index ?? 0;
+    if (start > lastIndex) {
+      result += linkPlainSegment(input.slice(lastIndex, start));
+    }
+    result += match[0];
+    lastIndex = start + match[0].length;
+  }
+  if (lastIndex < input.length) {
+    result += linkPlainSegment(input.slice(lastIndex));
+  }
+  return result;
+}
+
+function linkPlainSegment(segment: string): string {
+  return segment.replace(BARE_USER_ID, "<@$1>").replace(BARE_CHANNEL_ID, "<#$1>");
+}
+
 export function slackMrkdwnToGfm(input: string): string {
   const segments = splitCodeFences(input);
   return segments
