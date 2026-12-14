@@ -1,7 +1,7 @@
 import { slackMrkdwnToMarkdown } from "#compiled/@chat-adapter/slack/format.js";
 
-const BARE_USER_ID = /(?<![<A-Za-z0-9])@([UW][A-Z0-9]{8,12})(?![A-Za-z0-9])/gu;
-const BARE_CHANNEL_ID = /(?<![<A-Za-z0-9])#([CG][A-Z0-9]{8,12})(?![A-Za-z0-9])/gu;
+const BARE_USER_ID = /(?<![<A-Za-z0-9])@([UW](?=[A-Z0-9]*[0-9])[A-Z0-9]{8,12})(?![A-Za-z0-9])/gu;
+const BARE_CHANNEL_ID = /(?<![<A-Za-z0-9])#([CG](?=[A-Z0-9]*[0-9])[A-Z0-9]{8,12})(?![A-Za-z0-9])/gu;
 
 export function linkSlackEntityIds(input: string): string {
   if (!input.includes("@") && !input.includes("#")) return input;
@@ -29,6 +29,18 @@ export function linkSlackEntityIds(input: string): string {
         continue;
       }
       index += countRun(input, index, "`");
+      continue;
+    }
+    if (ch === "<") {
+      const angleEnd = matchSlackAngleSpan(input, index);
+      if (angleEnd !== -1) {
+        result += linkPlainSegment(input.slice(plainStart, index));
+        result += input.slice(index, angleEnd);
+        index = angleEnd;
+        plainStart = index;
+        continue;
+      }
+      index += 1;
       continue;
     }
     if (ch === "[") {
@@ -183,6 +195,25 @@ function isRestOfLineBlank(input: string, start: number, lineEnd: number): boole
     if (ch !== " " && ch !== "\t" && ch !== "\r") return false;
   }
   return true;
+}
+
+function matchSlackAngleSpan(input: string, start: number): number {
+  const next = input[start + 1];
+  const isSlackToken =
+    next === "@" ||
+    next === "#" ||
+    next === "!" ||
+    input.startsWith("https://", start + 1) ||
+    input.startsWith("http://", start + 1);
+  if (!isSlackToken) return -1;
+  let end = start + 2;
+  while (end < input.length) {
+    const ch = input[end];
+    if (ch === ">") return end + 1;
+    if (ch === "<" || ch === "\n" || ch === "\r") return -1;
+    end += 1;
+  }
+  return -1;
 }
 
 function matchMarkdownLink(input: string, start: number): number {

@@ -49,14 +49,18 @@ describe("linkSlackEntityIds", () => {
     );
   });
 
-  it("does not double-wrap existing mentions or match word-prefixed tokens", () => {
-    const text = "Already <@U01234567>, <@U01234567|alice>, <#C012345678>, email foo@U01234567";
+  it("does not double-wrap existing mentions, Slack links, or word-prefixed tokens", () => {
+    const text = [
+      "Already <@U01234567>, <@U01234567|alice>, <#C012345678>,",
+      "<!subteam^S01234567|@U01234567>, <https://example.com|ask @U01234567>,",
+      "email foo@U01234567",
+    ].join(" ");
     expect(linkSlackEntityIds(text)).toBe(text);
   });
 
-  it("leaves unprefixed IDs, names, hex colors, and out-of-range IDs untouched", () => {
+  it("leaves unprefixed IDs, names, all-caps words, hex colors, and out-of-range IDs untouched", () => {
     const text =
-      "U01234567 C012345678 @alice #general @U123 #C123456 #CAFEBABE #CCDDEEFF @U0123456789ABC";
+      "U01234567 C012345678 @alice #general @WAREHOUSE @UNASSIGNED #COMPLIANCE #CHANGELOGS @U123 #C123456 #CAFEBABE #CCDDEEFF @U0123456789ABC";
     expect(linkSlackEntityIds(text)).toBe(text);
   });
 
