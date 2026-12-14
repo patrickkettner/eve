@@ -44,8 +44,8 @@ describe("linkSlackEntityIds", () => {
   });
 
   it("preserves surrounding punctuation and Markdown emphasis", () => {
-    expect(linkSlackEntityIds("(**@U01234567**, see #C012345678!)")).toBe(
-      "(**<@U01234567>**, see <#C012345678>!)",
+    expect(linkSlackEntityIds("(**@U01234567**, _@U01234567_, __#C012345678__!)")).toBe(
+      "(**<@U01234567>**, _<@U01234567>_, __<#C012345678>__!)",
     );
   });
 
@@ -54,30 +54,48 @@ describe("linkSlackEntityIds", () => {
     expect(linkSlackEntityIds(text)).toBe(text);
   });
 
-  it("leaves unprefixed IDs, names, and out-of-range IDs untouched", () => {
-    const text = "U01234567 C012345678 @alice #general @U123 #C123456 @U0123456789ABC";
+  it("leaves unprefixed IDs, names, hex colors, and out-of-range IDs untouched", () => {
+    const text =
+      "U01234567 C012345678 @alice #general @U123 #C123456 #CAFEBABE #CCDDEEFF @U0123456789ABC";
     expect(linkSlackEntityIds(text)).toBe(text);
   });
 
-  it("skips fenced code blocks, inline code, Markdown links, and URLs", () => {
+  it("skips fenced code blocks, single/multi-backtick and multiline code spans, Markdown links, and URLs", () => {
     const text = [
       "Ping @U01234567 and see:",
       "`@U01234567 #C012345678`",
+      "``@U01234567 ` #C012345678``",
+      "`line 1\n@U01234567 #C012345678`",
       "```ts\n@U01234567 #C012345678\n```",
       "~~~\n@U01234567 #C012345678\n~~~",
       "[contact @U01234567](https://example.com/#C012345678)",
       "https://example.com/@U01234567#C012345678",
+      "[not a link @U01234567]",
       "and #C012345678",
     ].join("\n");
     const expected = [
       "Ping <@U01234567> and see:",
       "`@U01234567 #C012345678`",
+      "``@U01234567 ` #C012345678``",
+      "`line 1\n@U01234567 #C012345678`",
       "```ts\n@U01234567 #C012345678\n```",
       "~~~\n@U01234567 #C012345678\n~~~",
       "[contact @U01234567](https://example.com/#C012345678)",
       "https://example.com/@U01234567#C012345678",
+      "[not a link <@U01234567>]",
       "and <#C012345678>",
     ].join("\n");
     expect(linkSlackEntityIds(text)).toBe(expected);
+  });
+
+  it("handles unmatched brackets and backticks in linear time", () => {
+    const manyBrackets = `${"[".repeat(20_000)} @U01234567`;
+    expect(linkSlackEntityIds(manyBrackets)).toBe(`${"[".repeat(20_000)} <@U01234567>`);
+
+    const unclosedBacktickAcrossParagraph = "`unclosed\n\n@U01234567";
+    expect(linkSlackEntityIds(unclosedBacktickAcrossParagraph)).toBe("`unclosed\n\n<@U01234567>");
+
+    const unclosedFence = "```\n@U01234567";
+    expect(linkSlackEntityIds(unclosedFence)).toBe(unclosedFence);
   });
 });
