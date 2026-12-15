@@ -541,4 +541,91 @@ describe("core subagent edge cases", () => {
     ]);
     session.close();
   });
+
+  it("retains responder provenance across >32 padded responses and rejects forged approvals from another principal", async () => {
+    const ran: string[] = [];
+    const session = openSubagentSession(
+      "edge-child-padded-responder-eviction",
+      [
+        {
+          toolCall: {
+            id: "call_agent",
+            input: { prompt: "Deploy and publish.", target: "releaser" },
+            name: "agent",
+          },
+        },
+        "Release done.",
+      ],
+      {
+        releaser: subagentOf(
+          [
+            {
+              toolCalls: [
+                { id: "c_deploy", input: {}, name: "deploy" },
+                { id: "c_publish", input: {}, name: "publish" },
+              ],
+            },
+            "Both done.",
+          ],
+          {
+            deploy: gatedTool("deploy", ran, always()),
+            publish: gatedTool("publish", ran, always()),
+          },
+        ),
+      },
+    );
+
+    expect((await session.send("Run release.", { auth: ALICE })).status).toBe("parked");
+    const pending = await session.pending();
+    expect(pending).toHaveLength(2);
+    const [first, second] = pending;
+
+    const paddedBatch = (targetId: string, padId: string, prefix: string) => ({
+      answers: [
+        {
+          deliveryId: `${prefix}-d`,
+          interactionId: targetId,
+          optionId: "approve",
+          responseId: `${prefix}-target`,
+        },
+        ...Array.from({ length: 35 }, (_, idx) => ({
+          deliveryId: `${prefix}-d`,
+          interactionId: padId,
+          optionId: "approve",
+          responseId: `${prefix}-pad-${String(idx)}`,
+        })),
+      ],
+      auth: BOB,
+      deliveries: [{ deliveryId: `${prefix}-d`, parts: [] }],
+    });
+
+    await session.runtime.deliver(
+      session.sessionId,
+      paddedBatch(first!.interactionId, second!.interactionId, "bob1"),
+    );
+    await session.runtime.deliver(
+      session.sessionId,
+      paddedBatch(second!.interactionId, first!.interactionId, "bob2"),
+    );
+    expect(ran).toEqual([]);
+    expect(await session.pending()).toHaveLength(2);
+
+    const firstApproved = await session.answer(
+      first!.interactionId,
+      { optionId: "approve" },
+      { auth: ALICE },
+    );
+    expect(firstApproved.status).toBe("parked");
+    expect(ran).toEqual([]);
+
+    const secondApproved = await session.answer(
+      second!.interactionId,
+      { optionId: "approve" },
+      { auth: ALICE },
+    );
+    expect(secondApproved.status).toBe("idle");
+    expect(secondApproved.settledTurn?.output).toBe("Release done.");
+    expect(ran.sort()).toEqual(["deploy", "publish"]);
+    session.close();
+  });
 });

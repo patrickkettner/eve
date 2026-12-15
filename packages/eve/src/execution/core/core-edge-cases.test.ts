@@ -45,7 +45,7 @@ async function waitPending(session: CoreSessionHandle, minCount = 1): Promise<vo
   while (
     ((await session.runtime.getRecord(session.sessionId))?.pendingInputs.length ?? 0) < minCount
   ) {
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
