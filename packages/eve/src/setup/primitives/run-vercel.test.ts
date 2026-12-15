@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { PassThrough } from "node:stream";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 
 import {
   captureVercel,
@@ -14,6 +14,11 @@ import {
 vi.mock("node:child_process", () => ({
   spawn: vi.fn(),
 }));
+
+vi.mock("node:fs", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:fs")>();
+  return { ...original, existsSync: vi.fn(original.existsSync) };
+});
 
 const mockedSpawn = vi.mocked(spawn);
 
@@ -421,6 +426,57 @@ describe("captureVercel", () => {
       },
     });
   });
+
+  test.skipIf(process.platform === "win32")(
+    "reports a missing CLI when PATH has an unreadable directory (EACCES)",
+    async () => {
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      vi.stubEnv("PATH", "/eve-test/locked:/eve-test/bin");
+      const child = createChildProcess();
+      mockSpawnReturn(child);
+
+      const result = captureVercel(["whoami"], { cwd: "/tmp/eve-agent" });
+      const error: NodeJS.ErrnoException = new Error("spawn vercel EACCES");
+      error.code = "EACCES";
+      child.emit("error", error);
+
+      await expect(result).resolves.toEqual({
+        ok: false,
+        failure: {
+          errno: "ENOENT",
+          stdout: "",
+          stderr: "",
+          message: "Vercel CLI not found. Install with: npm i -g vercel@latest",
+        },
+      });
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "keeps EACCES when vercel is on PATH but not executable",
+    async () => {
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+        vi.mocked(existsSync).mockReset();
+      });
+      vi.stubEnv("PATH", "/eve-test/bin");
+      vi.mocked(existsSync).mockImplementation((path) => path === "/eve-test/bin/vercel");
+      const child = createChildProcess();
+      mockSpawnReturn(child);
+
+      const result = captureVercel(["whoami"], { cwd: "/tmp/eve-agent" });
+      const error: NodeJS.ErrnoException = new Error("spawn vercel EACCES");
+      error.code = "EACCES";
+      child.emit("error", error);
+
+      await expect(result).resolves.toMatchObject({
+        ok: false,
+        failure: { errno: "EACCES", message: "vercel whoami failed: spawn vercel EACCES" },
+      });
+    },
+  );
 
   test("routes lookup stderr through the output handler when the lookup fails", async () => {
     const child = createChildProcess();

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 
 import { withoutCodingAgentMarkers } from "./coding-agent-env.js";
 import { createProcessOutputBuffer, type ProcessOutputHandler } from "./process-output.js";
@@ -128,6 +128,12 @@ function findExecutable(filePath: string): string | undefined {
     return undefined;
   }
   return undefined;
+}
+
+function isVercelOnPath(): boolean {
+  return (process.env.PATH ?? "")
+    .split(delimiter)
+    .some((dir) => dir !== "" && existsSync(join(dir, "vercel")));
 }
 
 function vercelExecutableNames(platform: Platform): string[] {
@@ -298,10 +304,14 @@ function runVercelProcess<T>(
       if (isAbortError(error, options.signal)) return;
       disarmAbort();
       disarmDeadline();
+      const errno =
+        error.code === "EACCES" && invocation.command === "vercel" && !isVercelOnPath()
+          ? "ENOENT"
+          : error.code;
       fail({
-        errno: error.code,
+        errno,
         message:
-          error.code === "ENOENT"
+          errno === "ENOENT"
             ? VERCEL_NOT_FOUND_MESSAGE
             : `vercel ${args.join(" ")} failed: ${error.message}`,
       });
