@@ -38,7 +38,10 @@ import {
 import { defineTool } from "#tools/definition.js";
 import { runApprovedCalls } from "#execution/hitl/approved-calls.js";
 import { takeTurnFailure } from "#compiler/stack/intents.js";
-import { announcedNext, dynamicTools } from "#testing/definition-session.js";
+import {
+  announcedNext as announcedWithHarness,
+  dynamicTools as dynamicToolsWithHarness,
+} from "#testing/definition-session.js";
 import {
   MEMOS_CAP,
   forgetSessionLive,
@@ -118,7 +121,19 @@ async function commit(ctx: ContextContainer, input: Parameters<typeof runEffects
 }
 
 async function beforeCall(ctx: ContextContainer, conversation: readonly ModelMessage[] = []) {
-  return await contextStorage.run(ctx, async () => await evaluateValues(ctx, { conversation }));
+  const harness = await sessionHarness(ctx);
+  return await contextStorage.run(
+    ctx,
+    async () => await evaluateValues(ctx, { conversation }, harness),
+  );
+}
+
+async function announcedNext(ctx: ContextContainer) {
+  return await announcedWithHarness(ctx, await sessionHarness(ctx));
+}
+
+async function dynamicTools(ctx: ContextContainer) {
+  return await dynamicToolsWithHarness(ctx, await sessionHarness(ctx));
 }
 
 const countTool = (count: unknown) =>

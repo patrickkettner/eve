@@ -67,14 +67,20 @@ interface MemoryCommitContext {
   readonly signal: AbortSignal;
 }
 
+export interface MemoryLayerOptions {
+  readonly appRoot?: string;
+  readonly compactionModelId?: string;
+  readonly defaultModelId?: string;
+  readonly nodeId?: string;
+}
+
 export function memoryLayer(
   memory: ResolvedMemoryDefinition,
-  options?: { readonly nodeId?: string },
+  options?: MemoryLayerOptions,
 ): HarnessLayer {
   const id = `memory:${memory.slot}:recall`;
   const spec = { id, label: memory.logicalPath };
   const append = memory.supersede === "append";
-  const nodeId = options?.nodeId;
   return {
     ...spec,
     resolveContext: async (run, below) => {
@@ -92,7 +98,7 @@ export function memoryLayer(
             turn,
             ...(steeredBy !== undefined && steeredBy.length > 0 && { steeredBy }),
           },
-          () => recallOnce(memory, evaluation, cleared, nodeId),
+          () => recallOnce(memory, evaluation, cleared, options),
         );
         if (recalled === null) return null;
         const messages = validateMemoryRecallResult(recalled.result as never, memory.slot);
@@ -131,7 +137,7 @@ export function memoryLayer(
                   blocking: true as const,
                   id: `memory:${memory.slot}:compaction`,
                   label: memory.logicalPath,
-                  run: () => captureBeforeCompaction(memory, commitCtx, started, nodeId),
+                  run: () => captureBeforeCompaction(memory, commitCtx, started, options),
                 },
               ]
             : [],
@@ -154,7 +160,7 @@ export function memoryLayer(
                 {
                   id: `memory:${memory.slot}:capture`,
                   label: memory.logicalPath,
-                  run: () => captureTurn(memory, commitCtx, nodeId),
+                  run: () => captureTurn(memory, commitCtx, options),
                 },
               ]
             : [],
@@ -167,14 +173,14 @@ export function memoryLayer(
 async function captureTurn(
   memory: ResolvedMemoryDefinition,
   ctx: MemoryCommitContext,
-  nodeId?: string,
+  options?: MemoryLayerOptions,
 ): Promise<void> {
   const capture = memory.provider.capture!["turn.completed"]!;
   const container = ctx.container;
   const messages = requireHistory(ctx.history, memory.logicalPath);
   const turnContext = activeTurn(messages, container);
   const scopeCtx = commitScopeContext(ctx);
-  const resolved = await resolveTrackedMemoryScope(memory, scopeCtx, nodeId);
+  const resolved = await resolveTrackedMemoryScope(memory, scopeCtx, options);
   if (resolved === null) return;
   if (resolved.callerScoped && (scopeCtx.session.auth.steeredBy ?? []).length > 0) return;
   const { scope } = resolved;
@@ -211,11 +217,11 @@ async function recallOnce(
   memory: ResolvedMemoryDefinition,
   ctx: InternalContext,
   cleared: number | null,
-  nodeId?: string,
+  options?: MemoryLayerOptions,
 ): Promise<RecallRecord | null> {
   const messages = requireHistory(ctx.history, memory.logicalPath);
   const turnContext = activeTurn(messages, ctx.ctx);
-  const resolved = await resolveTrackedMemoryScope(memory, ctx, nodeId);
+  const resolved = await resolveTrackedMemoryScope(memory, ctx, options);
   if (resolved === null) return null;
   if (resolved.callerScoped && (ctx.session.auth.steeredBy ?? []).length > 0) return null;
   const { scope } = resolved;
@@ -270,14 +276,14 @@ async function captureBeforeCompaction(
   memory: ResolvedMemoryDefinition,
   ctx: MemoryCommitContext,
   started: FactOf<"context.started">,
-  nodeId?: string,
+  options?: MemoryLayerOptions,
 ): Promise<void> {
   const capture = memory.provider.capture!["compaction.requested"]!;
   const container = ctx.container;
   try {
     const messages = requireHistory(ctx.history, memory.logicalPath);
     const scopeCtx = commitScopeContext(ctx);
-    const resolved = await resolveTrackedMemoryScope(memory, scopeCtx, nodeId);
+    const resolved = await resolveTrackedMemoryScope(memory, scopeCtx, options);
     if (resolved === null) return;
     if (resolved.callerScoped && (scopeCtx.session.auth.steeredBy ?? []).length > 0) return;
     const { scope } = resolved;
@@ -305,8 +311,10 @@ async function captureBeforeCompaction(
           abortSignal: ctx.signal,
           compaction: {
             modelId:
+              options?.compactionModelId ??
               container.get(SessionAgentKey)?.settings.compaction?.model?.id ??
               effectiveModelId(container) ??
+              options?.defaultModelId ??
               compiledBundleOf(container)?.turnAgent.model?.id ??
               "unknown",
             usageInputTokens: started.data.trigger?.inputTokens ?? null,
@@ -452,7 +460,7 @@ interface TrackedMemoryScope {
 async function resolveTrackedMemoryScope(
   memory: Pick<ResolvedMemoryDefinition, "namespace" | "scope" | "slot">,
   ctx: ScopeContext,
-  nodeId?: string,
+  options?: MemoryLayerOptions,
 ): Promise<TrackedMemoryScope | null> {
   const { used: callerScoped, value: scope } =
     typeof memory.scope === "function"
@@ -469,8 +477,11 @@ async function resolveTrackedMemoryScope(
   const fallbackAppRoot =
     typeof process !== "undefined" && typeof process.cwd === "function" ? process.cwd() : "";
   const namespaceContext = {
-    appRoot: compiledBundleOf(ctx.ctx)?.resolvedAgent.metadata.appRoot ?? fallbackAppRoot,
-    node: nodeId ?? runtimeNodeId(ctx.ctx.get(SessionAgentKey) ?? {}),
+    appRoot:
+      options?.appRoot ??
+      compiledBundleOf(ctx.ctx)?.resolvedAgent.metadata?.appRoot ??
+      fallbackAppRoot,
+    node: options?.nodeId ?? runtimeNodeId(ctx.ctx.get(SessionAgentKey) ?? {}),
     slot: memory.slot,
   };
   const namespace =
@@ -533,18 +544,20 @@ function operationId(
 
 export function memoryToolsLayer(
   memory: ResolvedMemoryDefinition,
-  options?: { readonly nodeId?: string },
+  options?: MemoryLayerOptions,
 ): HarnessLayer {
   return toolsLayer({ logicalPath: `tools/${memory.slot}.ts`, slug: memory.slot }, (ctx) =>
-    memoryTools(memory, ctx, options?.nodeId),
+    memoryTools(memory, ctx, options),
   );
 }
 
 export async function memoryTools(
   memory: ResolvedMemoryDefinition,
   ctx: InternalContext,
-  nodeId?: string,
+  options?: MemoryLayerOptions | string,
 ) {
+  const resolvedOptions: MemoryLayerOptions | undefined =
+    typeof options === "string" ? { nodeId: options } : options;
   const { provider, slot } = memory;
   if (provider.tools === undefined) return null;
   const turn = readDefinitionsState(ctx.ctx).latest["turn.started"] ?? null;
@@ -555,7 +568,7 @@ export async function memoryTools(
       turn,
       ...(steeredBy !== undefined && steeredBy.length > 0 && { steeredBy }),
     },
-    () => resolveTrackedMemoryScope(memory, ctx, nodeId),
+    () => resolveTrackedMemoryScope(memory, ctx, resolvedOptions),
   );
   if (resolved === null) return null;
   const { callerScoped, scope } = resolved;
