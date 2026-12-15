@@ -414,4 +414,54 @@ describe("code-mode program step (unit over createCoreSession)", () => {
       },
     });
   });
+
+  it("keeps execute on workflow({ mode: 'execute' }) without tools and rejects outputSchema on core-subagent calls", async () => {
+    const execOnly = createScriptedModel([
+      { toolCall: { id: "call-exec", input: { js: "return 1 + 1;" }, name: "wf" } },
+      "Handled.",
+    ]);
+    const execSession = createCoreSession({
+      agent: {
+        model: execOnly.model,
+        tools: { wf: workflow({ mode: "execute" }) },
+      },
+    });
+    const execResult = await execSession.send("Run execute-only workflow.");
+    expect(execResult.status).toBe("idle");
+    expect(execResult.settledTurn?.output).toBe("Handled.");
+    expect(execOnly.calls).toHaveLength(2);
+    execSession.close();
+
+    const worker = createScriptedModel(["plain text reply"]);
+    const schemaModel = createScriptedModel([
+      {
+        toolCall: {
+          id: "call-schema",
+          input: {
+            js: 'return await tools.agent({ target: "worker", prompt: "x", outputSchema: { type: "object", required: ["n"] } });',
+          },
+          name: "workflow",
+        },
+      },
+      "Rejected.",
+    ]);
+    const schemaSession = createCoreSession({
+      agent: {
+        model: schemaModel.model,
+        subagents: {
+          worker: { description: "Worker.", model: worker.model },
+        },
+        tools: { workflow: workflow({ mode: "execute", tools: true }) },
+      },
+      continuations: [codeModeContinuationDriver],
+    });
+    const schemaResult = await schemaSession.send("Test outputSchema rejection.");
+    expect(schemaResult.status).toBe("idle");
+    expect(schemaResult.settledTurn?.output).toBe("Rejected.");
+    expect(worker.callCount()).toBe(0);
+    expect(JSON.stringify(programResultValue(schemaModel.calls))).toContain(
+      "does not support outputSchema on core-subagent continuations",
+    );
+    schemaSession.close();
+  });
 });

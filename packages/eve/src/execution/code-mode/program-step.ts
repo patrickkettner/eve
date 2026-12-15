@@ -177,6 +177,15 @@ export async function runProgramStep(
             toolName: name,
           })
         : undefined;
+    if (
+      childContinuation?.kind === "core-subagent" &&
+      "outputSchema" in split &&
+      split.outputSchema !== undefined
+    ) {
+      throw new ProgramCallError(
+        `Tool "${name}" does not support outputSchema on core-subagent continuations.`,
+      );
+    }
     const isAgentCall =
       kind === "agent" ||
       (childContinuation?.kind === "core-subagent" &&

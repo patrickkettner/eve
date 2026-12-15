@@ -289,7 +289,7 @@ export function coreToolDefinition(
       ? (def as { readonly workflowProgram?: HarnessToolDefinition["workflowProgram"] })
           .workflowProgram
       : undefined);
-  const execute = workflowProgram !== undefined ? undefined : def.execute;
+  const execute = workflowProgram?.tools === true ? undefined : def.execute;
   const durableTool = Reflect.get(def, BUILTIN_DURABLE_TOOL);
   const durableBody = Reflect.get(def, BUILTIN_DURABLE_BODY);
   const durableOnSteer = Reflect.get(def, BUILTIN_DURABLE_ON_STEER);
