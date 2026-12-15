@@ -241,7 +241,9 @@ export async function admitHumanInput(
     input: droppedIncoming ? withoutUnadmittedIncoming(remaining, input, priorQueued) : remaining,
     kind: "run",
     message: consumedMessage ? undefined : (intakeResult.displayMessage ?? deliveredInput?.message),
-    opensTurn: hasTurnInput(deliveredInput) || hasTurnInput(answered),
+    opensTurn: droppedIncoming
+      ? hasTurnInput(priorQueued)
+      : hasTurnInput(deliveredInput) || hasTurnInput(answered),
     steer: steer && !consumedMessage,
   };
 }

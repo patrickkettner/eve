@@ -934,7 +934,7 @@ export function createSubagentDriver(
                     responder:
                       answer.responseId in recordedResponders
                         ? (recordedResponders[answer.responseId] ?? null)
-                        : null,
+                        : (runtime.ctx.get(AuthKey) ?? null),
                     responseId: answer.responseId,
                     ...answerOf(answer),
                   })),
